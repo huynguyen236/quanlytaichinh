@@ -1,0 +1,33 @@
+# ===== OS / Editor =====
+.DS_Store
+Thumbs.db
+*.iml
+.idea/
+.vs/
+
+# ===== .NET backend (backend/QuanLyTaiChinh.API) =====
+[Bb]in/
+[Oo]bj/
+*.user
+*.dll
+*.pdb
+
+# Secrets / local config — KHÔNG commit
+appsettings.Development.json
+**/appsettings.*.local.json
+
+# ===== Flutter frontend (project/) =====
+project/build/
+project/.dart_tool/
+project/.flutter-plugins
+project/.flutter-plugins-dependencies
+project/.packages
+project/.pub-cache/
+project/.pub/
+**/Generated.xcconfig
+**/GeneratedPluginRegistrant.*
+
+# Flutter build outputs
+*.dylib
+*.md
+*.yaml
