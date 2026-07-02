@@ -14,6 +14,9 @@ public class AppDbContext : DbContext
     public DbSet<Member> Members => Set<Member>();
     public DbSet<GroupTransaction> Transactions => Set<GroupTransaction>();
     public DbSet<UserToken> Tokens => Set<UserToken>();
+    public DbSet<SplitBill> SplitBills => Set<SplitBill>();
+    public DbSet<SplitShare> SplitShares => Set<SplitShare>();
+    public DbSet<Settlement> Settlements => Set<Settlement>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -33,6 +36,13 @@ public class AppDbContext : DbContext
             .HasMany(g => g.Transactions)
             .WithOne()
             .HasForeignKey(t => t.GroupId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Quan hệ: SplitBill có nhiều SplitShare; xoá bill thì xoá luôn share
+        modelBuilder.Entity<SplitBill>()
+            .HasMany(b => b.Shares)
+            .WithOne()
+            .HasForeignKey(s => s.SplitBillId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 }

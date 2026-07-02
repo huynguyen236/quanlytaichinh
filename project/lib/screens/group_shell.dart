@@ -5,6 +5,7 @@ import '../providers/app_providers.dart';
 import 'fund_screen.dart';
 import 'group_dashboard_screen.dart';
 import 'manage_group_screen.dart';
+import 'split_bill_screen.dart';
 
 /// Vỏ chứa của MỘT nhóm cụ thể (route `/group/:gid`).
 ///
@@ -49,6 +50,7 @@ class _GroupShellState extends ConsumerState<GroupShell> {
         children: const [
           GroupDashboardScreen(),
           FundScreen(),
+          SplitBillScreen(),
           ManageGroupScreen(),
         ],
       ),
@@ -65,6 +67,11 @@ class _GroupShellState extends ConsumerState<GroupShell> {
             icon: Icon(Icons.savings_outlined),
             selectedIcon: Icon(Icons.savings),
             label: 'Quỹ nhóm',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.call_split_outlined),
+            selectedIcon: Icon(Icons.call_split),
+            label: 'Chia tiền',
           ),
           NavigationDestination(
             icon: Icon(Icons.manage_accounts_outlined),

@@ -235,6 +235,119 @@ class ApiService {
     }
   }
 
+  /// Gọi PUT /api/groups/{groupId}/goal
+  /// Đặt / cập nhật / xoá mục tiêu quỹ (amount <= 0 để xoá). Chỉ admin.
+  /// Trả về nhóm đã cập nhật.
+  static Future<Map<String, dynamic>> setGoal(
+    String token,
+    String groupId, {
+    required int amount,
+    String? name,
+  }) async {
+    final url = Uri.parse('$baseUrl/groups/$groupId/goal');
+    final response = await http.put(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({'amount': amount, 'name': name}),
+    );
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+    throw Exception(_errorMessage(response, 'Đặt mục tiêu thất bại'));
+  }
+
+  // ─────────────────────────────────────────
+  // Phần SPLIT BILL (chia tiền kiểu Splitwise)
+  // ─────────────────────────────────────────
+
+  /// POST /api/groups/{groupId}/splits — tạo một khoản chia.
+  /// [shares] là danh sách { userId, amount }; tổng amount phải bằng [totalAmount].
+  /// Trả về nhóm đã cập nhật.
+  static Future<Map<String, dynamic>> addSplit(
+    String token,
+    String groupId, {
+    required String payerUserId,
+    required String title,
+    required int totalAmount,
+    required DateTime date,
+    required List<Map<String, dynamic>> shares,
+    String? note,
+  }) async {
+    final url = Uri.parse('$baseUrl/groups/$groupId/splits');
+    final response = await http.post(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'payerUserId': payerUserId,
+        'title': title,
+        'totalAmount': totalAmount,
+        'date': date.toIso8601String(),
+        'note': note,
+        'shares': shares,
+      }),
+    );
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+    throw Exception(_errorMessage(response, 'Tạo khoản chia thất bại'));
+  }
+
+  /// DELETE /api/groups/{groupId}/splits/{splitId} — xoá khoản chia.
+  /// Chỉ người tạo hoặc admin. Trả về nhóm đã cập nhật.
+  static Future<Map<String, dynamic>> deleteSplit(
+    String token,
+    String groupId,
+    String splitId,
+  ) async {
+    final url = Uri.parse('$baseUrl/groups/$groupId/splits/$splitId');
+    final response = await http.delete(url, headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer $token',
+    });
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+    throw Exception(_errorMessage(response, 'Xoá khoản chia thất bại'));
+  }
+
+  /// POST /api/groups/{groupId}/settlements — ghi nhận một lần trả nợ.
+  /// Trả về nhóm đã cập nhật.
+  static Future<Map<String, dynamic>> addSettlement(
+    String token,
+    String groupId, {
+    required String fromUserId,
+    required String toUserId,
+    required int amount,
+    required DateTime date,
+    String? note,
+  }) async {
+    final url = Uri.parse('$baseUrl/groups/$groupId/settlements');
+    final response = await http.post(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'fromUserId': fromUserId,
+        'toUserId': toUserId,
+        'amount': amount,
+        'date': date.toIso8601String(),
+        'note': note,
+      }),
+    );
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+    throw Exception(_errorMessage(response, 'Ghi nhận trả nợ thất bại'));
+  }
+
   // ─────────────────────────────────────────
   // Phần PROFILE (thông tin cá nhân)
   // ─────────────────────────────────────────

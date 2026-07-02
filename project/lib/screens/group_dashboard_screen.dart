@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/add_transaction_sheet.dart';
 import '../widgets/balance_card.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/goal_card.dart';
 import '../widgets/stat_card.dart';
 import '../widgets/transaction_tile.dart';
 
@@ -41,6 +42,8 @@ class GroupDashboardScreen extends ConsumerWidget {
         padding: const EdgeInsets.all(16),
         children: [
           BalanceCard(balance: current.balance),
+          const SizedBox(height: 12),
+          GoalCard(group: current),
           const SizedBox(height: 12),
           Row(
             children: [

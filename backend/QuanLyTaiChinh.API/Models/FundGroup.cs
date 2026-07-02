@@ -13,6 +13,10 @@ public class FundGroup
     // Đường dẫn ảnh đại diện của nhóm (null = chưa có → client dùng icon mặc định)
     public string? AvatarUrl { get; set; }
 
+    // Mục tiêu quỹ: số tiền cần đạt (0 = chưa đặt mục tiêu) và tên gợi nhớ.
+    public int GoalAmount { get; set; }
+    public string? GoalName { get; set; }
+
     // Navigation properties — EF Core tự load khi Include()
     public List<Member> Members { get; set; } = [];
     public List<GroupTransaction> Transactions { get; set; } = [];

@@ -159,6 +159,37 @@ public class GroupController : ControllerBase
         return Ok(ToJson(LoadGroup(groupId)!));
     }
 
+    // PUT /api/groups/{groupId}/goal
+    // Đặt / cập nhật / xoá mục tiêu quỹ. Chỉ admin của nhóm mới được chỉnh.
+    // Gửi amount <= 0 để xoá mục tiêu.
+    [HttpPut("{groupId}/goal")]
+    public IActionResult SetGoal(string groupId, [FromBody] SetGoalRequest req)
+    {
+        var userId = GetUserId();
+        if (userId == null) return Unauthorized();
+
+        var group = LoadGroup(groupId);
+        if (group == null) return NotFound();
+
+        var me = group.Members.FirstOrDefault(m => m.UserId == userId);
+        if (me == null || me.Role != "admin")
+            return StatusCode(403, new { message = "Chỉ admin mới được đặt mục tiêu quỹ" });
+
+        if (req.Amount <= 0)
+        {
+            group.GoalAmount = 0;
+            group.GoalName = null;
+        }
+        else
+        {
+            group.GoalAmount = req.Amount;
+            group.GoalName = string.IsNullOrWhiteSpace(req.Name) ? null : req.Name.Trim();
+        }
+
+        _db.SaveChanges();
+        return Ok(ToJson(LoadGroup(groupId)!));
+    }
+
     // PATCH /api/groups/{groupId}/members/{userId}/role
     [HttpPatch("{groupId}/members/{userId}/role")]
     public IActionResult ChangeRole(string groupId, string userId)
@@ -241,6 +272,114 @@ public class GroupController : ControllerBase
         return Ok(ToJson(LoadGroup(groupId)!));
     }
 
+    // ── CHIA TIỀN (Splitwise) ────────────────────────────────────────────
+
+    // POST /api/groups/{groupId}/splits
+    // Tạo một khoản chia tiền. Người gọi phải là thành viên nhóm.
+    // shares: danh sách { userId, amount }; tổng amount phải bằng totalAmount.
+    [HttpPost("{groupId}/splits")]
+    public IActionResult AddSplit(string groupId, [FromBody] AddSplitRequest req)
+    {
+        var userId = GetUserId();
+        if (userId == null) return Unauthorized();
+
+        var group = LoadGroup(groupId);
+        if (group == null) return NotFound();
+        if (!group.Members.Any(m => m.UserId == userId))
+            return StatusCode(403, new { message = "Bạn không thuộc nhóm này" });
+
+        if (string.IsNullOrWhiteSpace(req.Title))
+            return BadRequest(new { message = "Thiếu tên khoản chi" });
+        if (req.TotalAmount <= 0)
+            return BadRequest(new { message = "Số tiền phải lớn hơn 0" });
+        if (req.Shares == null || req.Shares.Count == 0)
+            return BadRequest(new { message = "Chưa chọn người chia" });
+        if (!group.Members.Any(m => m.UserId == req.PayerUserId))
+            return BadRequest(new { message = "Người trả không thuộc nhóm" });
+
+        var memberIds = group.Members.Select(m => m.UserId).ToHashSet();
+        if (req.Shares.Any(s => !memberIds.Contains(s.UserId)))
+            return BadRequest(new { message = "Có người chia không thuộc nhóm" });
+        if (req.Shares.Sum(s => s.Amount) != req.TotalAmount)
+            return BadRequest(new { message = "Tổng phần chia phải bằng tổng tiền" });
+
+        var bill = new SplitBill
+        {
+            GroupId = groupId,
+            PayerUserId = req.PayerUserId,
+            Title = req.Title.Trim(),
+            TotalAmount = req.TotalAmount,
+            Date = req.Date,
+            Note = req.Note,
+            CreatedByUserId = userId,
+            Shares = req.Shares
+                .Where(s => s.Amount != 0)
+                .Select(s => new SplitShare { UserId = s.UserId, Amount = s.Amount })
+                .ToList(),
+        };
+        _db.SplitBills.Add(bill);
+        _db.SaveChanges();
+        return Ok(ToJson(LoadGroup(groupId)!));
+    }
+
+    // DELETE /api/groups/{groupId}/splits/{splitId}
+    // Xoá khoản chia. Chỉ người tạo hoặc admin nhóm mới được xoá.
+    [HttpDelete("{groupId}/splits/{splitId}")]
+    public IActionResult DeleteSplit(string groupId, string splitId)
+    {
+        var userId = GetUserId();
+        if (userId == null) return Unauthorized();
+
+        var group = LoadGroup(groupId);
+        if (group == null) return NotFound();
+
+        var bill = _db.SplitBills.FirstOrDefault(b => b.Id == splitId && b.GroupId == groupId);
+        if (bill == null) return NotFound();
+
+        var me = group.Members.FirstOrDefault(m => m.UserId == userId);
+        if (me == null || (bill.CreatedByUserId != userId && me.Role != "admin"))
+            return StatusCode(403, new { message = "Chỉ người tạo hoặc admin mới được xoá" });
+
+        _db.SplitBills.Remove(bill); // Shares xoá theo cascade
+        _db.SaveChanges();
+        return Ok(ToJson(LoadGroup(groupId)!));
+    }
+
+    // POST /api/groups/{groupId}/settlements
+    // Ghi nhận một lần trả nợ: from trả cho to một khoản. Người gọi phải là thành viên.
+    [HttpPost("{groupId}/settlements")]
+    public IActionResult AddSettlement(string groupId, [FromBody] AddSettlementRequest req)
+    {
+        var userId = GetUserId();
+        if (userId == null) return Unauthorized();
+
+        var group = LoadGroup(groupId);
+        if (group == null) return NotFound();
+        if (!group.Members.Any(m => m.UserId == userId))
+            return StatusCode(403, new { message = "Bạn không thuộc nhóm này" });
+
+        if (req.Amount <= 0)
+            return BadRequest(new { message = "Số tiền phải lớn hơn 0" });
+        if (req.FromUserId == req.ToUserId)
+            return BadRequest(new { message = "Người trả và người nhận phải khác nhau" });
+
+        var memberIds = group.Members.Select(m => m.UserId).ToHashSet();
+        if (!memberIds.Contains(req.FromUserId) || !memberIds.Contains(req.ToUserId))
+            return BadRequest(new { message = "Người trả/nhận không thuộc nhóm" });
+
+        _db.Settlements.Add(new Settlement
+        {
+            GroupId = groupId,
+            FromUserId = req.FromUserId,
+            ToUserId = req.ToUserId,
+            Amount = req.Amount,
+            Date = req.Date,
+            Note = req.Note,
+        });
+        _db.SaveChanges();
+        return Ok(ToJson(LoadGroup(groupId)!));
+    }
+
     // GET /api/groups
     [HttpGet]
     public IActionResult GetGroups()
@@ -278,6 +417,8 @@ public class GroupController : ControllerBase
             inviteCode = g.InviteCode,
             balance = g.Balance,
             avatarUrl = g.AvatarUrl,
+            goalAmount = g.GoalAmount,
+            goalName = g.GoalName,
             members = g.Members.Select(m => new
             {
                 userId = m.UserId,
@@ -286,7 +427,36 @@ public class GroupController : ControllerBase
                 contributed = m.Contributed,
                 avatarUrl = avatars.GetValueOrDefault(m.UserId)
             }),
-            transactions = g.Transactions.Select(t => new { id = t.Id, type = t.Type, amount = t.Amount, category = t.Category, byUserId = t.ByUserId, date = t.Date.ToString("o"), note = t.Note })
+            transactions = g.Transactions.Select(t => new { id = t.Id, type = t.Type, amount = t.Amount, category = t.Category, byUserId = t.ByUserId, date = t.Date.ToString("o"), note = t.Note }),
+            splits = _db.SplitBills
+                .Where(b => b.GroupId == g.Id)
+                .Include(b => b.Shares)
+                .OrderByDescending(b => b.Date)
+                .Select(b => new
+                {
+                    id = b.Id,
+                    payerUserId = b.PayerUserId,
+                    title = b.Title,
+                    totalAmount = b.TotalAmount,
+                    date = b.Date.ToString("o"),
+                    note = b.Note,
+                    createdByUserId = b.CreatedByUserId,
+                    shares = b.Shares.Select(s => new { userId = s.UserId, amount = s.Amount })
+                })
+                .ToList(),
+            settlements = _db.Settlements
+                .Where(s => s.GroupId == g.Id)
+                .OrderByDescending(s => s.Date)
+                .Select(s => new
+                {
+                    id = s.Id,
+                    fromUserId = s.FromUserId,
+                    toUserId = s.ToUserId,
+                    amount = s.Amount,
+                    date = s.Date.ToString("o"),
+                    note = s.Note
+                })
+                .ToList()
         };
     }
 
@@ -300,3 +470,7 @@ public class GroupController : ControllerBase
 public record CreateGroupRequest(string Name, int InitialBalance);
 public record JoinRequest(string Code);
 public record AddTxRequest(string Type, int Amount, string Category, DateTime Date, string? Note);
+public record SetGoalRequest(int Amount, string? Name);
+public record ShareInput(string UserId, int Amount);
+public record AddSplitRequest(string PayerUserId, string Title, int TotalAmount, DateTime Date, string? Note, List<ShareInput> Shares);
+public record AddSettlementRequest(string FromUserId, string ToUserId, int Amount, DateTime Date, string? Note);

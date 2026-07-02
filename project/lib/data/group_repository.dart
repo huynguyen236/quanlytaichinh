@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/app_user.dart';
 import '../models/group.dart';
 import '../models/member.dart';
+import '../models/split_bill.dart';
 import '../models/transaction.dart';
 import 'api_service.dart';
 
@@ -125,11 +126,80 @@ class GroupRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Tạo một khoản chia tiền cho nhóm hiện tại.
+  /// [shares] là { userId, amount }; tổng phải bằng [totalAmount].
+  Future<void> addSplit({
+    required String payerUserId,
+    required String title,
+    required int totalAmount,
+    required DateTime date,
+    required List<Map<String, dynamic>> shares,
+    String? note,
+  }) async {
+    if (currentGroup == null) return;
+    final data = await ApiService.addSplit(
+      token,
+      currentGroup!.id,
+      payerUserId: payerUserId,
+      title: title,
+      totalAmount: totalAmount,
+      date: date,
+      shares: shares,
+      note: note,
+    );
+    _upsert(_groupFromJson(data));
+    notifyListeners();
+  }
+
+  /// Xoá một khoản chia (chỉ người tạo hoặc admin — backend tự kiểm tra).
+  Future<void> deleteSplit(String splitId) async {
+    if (currentGroup == null) return;
+    final data =
+        await ApiService.deleteSplit(token, currentGroup!.id, splitId);
+    _upsert(_groupFromJson(data));
+    notifyListeners();
+  }
+
+  /// Ghi nhận một lần trả nợ giữa hai thành viên.
+  Future<void> addSettlement({
+    required String fromUserId,
+    required String toUserId,
+    required int amount,
+    required DateTime date,
+    String? note,
+  }) async {
+    if (currentGroup == null) return;
+    final data = await ApiService.addSettlement(
+      token,
+      currentGroup!.id,
+      fromUserId: fromUserId,
+      toUserId: toUserId,
+      amount: amount,
+      date: date,
+      note: note,
+    );
+    _upsert(_groupFromJson(data));
+    notifyListeners();
+  }
+
   /// Upload ảnh đại diện cho nhóm hiện tại (chỉ admin — backend tự kiểm tra).
   Future<void> uploadGroupAvatar(String filePath) async {
     if (currentGroup == null) return;
     final data =
         await ApiService.uploadGroupAvatar(token, currentGroup!.id, filePath);
+    _upsert(_groupFromJson(data));
+    notifyListeners();
+  }
+
+  /// Đặt / cập nhật / xoá mục tiêu quỹ cho nhóm hiện tại (amount <= 0 để xoá).
+  Future<void> setGoal({required int amount, String? name}) async {
+    if (currentGroup == null) return;
+    final data = await ApiService.setGoal(
+      token,
+      currentGroup!.id,
+      amount: amount,
+      name: name,
+    );
     _upsert(_groupFromJson(data));
     notifyListeners();
   }
@@ -186,6 +256,16 @@ class GroupRepository extends ChangeNotifier {
       );
     }).toList();
 
+    final splitsJson = json['splits'] as List<dynamic>? ?? [];
+    final splits = splitsJson
+        .map((s) => SplitBill.fromJson(s as Map<String, dynamic>))
+        .toList();
+
+    final settlementsJson = json['settlements'] as List<dynamic>? ?? [];
+    final settlements = settlementsJson
+        .map((s) => Settlement.fromJson(s as Map<String, dynamic>))
+        .toList();
+
     return FundGroup(
       id: json['id'] as String,
       name: json['name'] as String,
@@ -193,7 +273,11 @@ class GroupRepository extends ChangeNotifier {
       balance: (json['balance'] as num).toInt(),
       members: members,
       transactions: transactions,
+      splits: splits,
+      settlements: settlements,
       avatarUrl: json['avatarUrl'] as String?,
+      goalAmount: (json['goalAmount'] as num?)?.toInt() ?? 0,
+      goalName: json['goalName'] as String?,
     );
   }
 }

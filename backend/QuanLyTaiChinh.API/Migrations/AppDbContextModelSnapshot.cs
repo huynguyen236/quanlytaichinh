@@ -58,6 +58,12 @@ namespace QuanLyTaiChinh.API.Migrations
                     b.Property<int>("Balance")
                         .HasColumnType("int");
 
+                    b.Property<int>("GoalAmount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("GoalName")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("InviteCode")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -132,6 +138,95 @@ namespace QuanLyTaiChinh.API.Migrations
                     b.ToTable("Members");
                 });
 
+            modelBuilder.Entity("QuanLyTaiChinh.API.Models.Settlement", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("Amount")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("FromUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("GroupId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ToUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Settlements");
+                });
+
+            modelBuilder.Entity("QuanLyTaiChinh.API.Models.SplitBill", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("GroupId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PayerUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("TotalAmount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SplitBills");
+                });
+
+            modelBuilder.Entity("QuanLyTaiChinh.API.Models.SplitShare", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("Amount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SplitBillId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SplitBillId");
+
+                    b.ToTable("SplitShares");
+                });
+
             modelBuilder.Entity("QuanLyTaiChinh.API.Models.UserToken", b =>
                 {
                     b.Property<string>("Token")
@@ -167,11 +262,25 @@ namespace QuanLyTaiChinh.API.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("QuanLyTaiChinh.API.Models.SplitShare", b =>
+                {
+                    b.HasOne("QuanLyTaiChinh.API.Models.SplitBill", null)
+                        .WithMany("Shares")
+                        .HasForeignKey("SplitBillId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("QuanLyTaiChinh.API.Models.FundGroup", b =>
                 {
                     b.Navigation("Members");
 
                     b.Navigation("Transactions");
+                });
+
+            modelBuilder.Entity("QuanLyTaiChinh.API.Models.SplitBill", b =>
+                {
+                    b.Navigation("Shares");
                 });
 #pragma warning restore 612, 618
         }
