@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/group.dart';
@@ -7,9 +8,11 @@ import '../providers/app_providers.dart';
 import '../theme/app_theme.dart';
 import '../utils/avatar_icons.dart';
 import '../utils/formatters.dart';
+import '../utils/reminders.dart';
 import '../widgets/add_settlement_sheet.dart';
 import '../widgets/add_split_sheet.dart';
 import '../widgets/empty_state.dart';
+import 'who_pays_wheel_screen.dart';
 
 /// Màn "Chia tiền" (Splitwise) của một nhóm: tổng quan dư nợ, số dư từng
 /// người, và danh sách các khoản chia.
@@ -25,18 +28,34 @@ class SplitBillScreen extends ConsumerWidget {
     }
 
     final myId = ref.read(authRepositoryProvider).currentUser?.id ?? '';
+    final iAmAdmin = repo.isAdmin(myId);
     final net = group.splitNetByUser;
     final myNet = net[myId] ?? 0;
 
     final splits = [...group.splits]..sort((a, b) => b.date.compareTo(a.date));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Chia tiền')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showAddSplitSheet(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Khoản chia'),
+      appBar: AppBar(
+        title: const Text('Chia tiền'),
+        actions: [
+          // Chỉ admin mới dùng được các tính năng chia tiền.
+          if (iAmAdmin)
+            IconButton(
+              tooltip: 'Ai trả tiền?',
+              icon: const Icon(Icons.casino),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const WhoPaysWheelScreen()),
+              ),
+            ),
+        ],
       ),
+      floatingActionButton: iAmAdmin
+          ? FloatingActionButton.extended(
+              onPressed: () => showAddSplitSheet(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Khoản chia'),
+            )
+          : null,
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -47,11 +66,12 @@ class SplitBillScreen extends ConsumerWidget {
             children: [
               Text('Số dư từng người',
                   style: Theme.of(context).textTheme.titleMedium),
-              TextButton.icon(
-                onPressed: () => showAddSettlementSheet(context),
-                icon: const Icon(Icons.handshake, size: 18),
-                label: const Text('Trả nợ'),
-              ),
+              if (iAmAdmin)
+                TextButton.icon(
+                  onPressed: () => showAddSettlementSheet(context),
+                  icon: const Icon(Icons.handshake, size: 18),
+                  label: const Text('Trả nợ'),
+                ),
             ],
           ),
           const SizedBox(height: 4),
@@ -60,12 +80,15 @@ class SplitBillScreen extends ConsumerWidget {
               name: m.name,
               userId: m.userId,
               net: net[m.userId] ?? 0,
-              onPay: (net[m.userId] ?? 0) < 0
+              onPay: (iAmAdmin && (net[m.userId] ?? 0) < 0)
                   ? () => showAddSettlementSheet(
                         context,
                         initialFrom: m.userId,
                         initialAmount: -(net[m.userId] ?? 0),
                       )
+                  : null,
+              onRemind: (iAmAdmin && (net[m.userId] ?? 0) < 0)
+                  ? () => _remind(context, group, m.name, -(net[m.userId] ?? 0))
                   : null,
             ),
           const SizedBox(height: 16),
@@ -73,11 +96,13 @@ class SplitBillScreen extends ConsumerWidget {
               style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
           if (splits.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
               child: EmptyState(
                 icon: Icons.call_split,
-                message: 'Chưa có khoản chia nào.\nNhấn + để thêm.',
+                message: iAmAdmin
+                    ? 'Chưa có khoản chia nào.\nNhấn + để thêm.'
+                    : 'Chưa có khoản chia nào.',
               ),
             )
           else
@@ -85,13 +110,26 @@ class SplitBillScreen extends ConsumerWidget {
               _SplitTile(
                 bill: b,
                 group: group,
-                canDelete:
-                    b.createdByUserId == myId || repo.isAdmin(myId),
+                canDelete: iAmAdmin,
                 onDelete: () => _confirmDelete(context, ref, b),
               ),
           const SizedBox(height: 80), // chừa chỗ FAB
         ],
       ),
+    );
+  }
+
+  Future<void> _remind(
+      BuildContext context, FundGroup group, String name, int amount) async {
+    final msg = debtReminderMessage(
+      name: name,
+      amount: amount,
+      groupName: group.name,
+    );
+    await Clipboard.setData(ClipboardData(text: msg));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Đã copy lời nhắc')),
     );
   }
 
@@ -181,12 +219,14 @@ class _BalanceTile extends StatelessWidget {
     required this.userId,
     required this.net,
     this.onPay,
+    this.onRemind,
   });
 
   final String name;
   final String userId;
   final int net;
   final VoidCallback? onPay;
+  final VoidCallback? onRemind;
 
   @override
   Widget build(BuildContext context) {
@@ -206,9 +246,21 @@ class _BalanceTile extends StatelessWidget {
       ),
       title: Text(name),
       subtitle: Text(text, style: TextStyle(color: amountColor)),
-      trailing: onPay != null
-          ? TextButton(onPressed: onPay, child: const Text('Trả'))
-          : null,
+      trailing: (onPay == null && onRemind == null)
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onRemind != null)
+                  IconButton(
+                    tooltip: 'Nhắc trả nợ',
+                    icon: const Icon(Icons.notifications_none),
+                    onPressed: onRemind,
+                  ),
+                if (onPay != null)
+                  TextButton(onPressed: onPay, child: const Text('Trả')),
+              ],
+            ),
     );
   }
 }

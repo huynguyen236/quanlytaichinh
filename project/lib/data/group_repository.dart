@@ -31,9 +31,32 @@ class GroupRepository extends ChangeNotifier {
   int get totalIncome => currentGroup?.totalIncome ?? 0;
   int get totalExpense => currentGroup?.totalExpense ?? 0;
 
+  /// Tổng nợ chia tiền của [userId] trên **tất cả** nhóm (đồng, >= 0) và số
+  /// nhóm mà họ đang nợ. Dùng cho tính năng tự động nhắc trả nợ.
+  ({int total, int groupCount}) splitDebtSummary(String userId) {
+    var total = 0;
+    var count = 0;
+    for (final g in _groups) {
+      final net = g.splitNetByUser[userId] ?? 0;
+      if (net < 0) {
+        total += -net;
+        count++;
+      }
+    }
+    return (total: total, groupCount: count);
+  }
+
   bool isAdmin(String userId) {
     for (final m in members) {
       if (m.userId == userId) return m.isAdmin;
+    }
+    return false;
+  }
+
+  /// [userId] có được Chi tiền không (admin hoặc thủ quỹ).
+  bool canExpense(String userId) {
+    for (final m in members) {
+      if (m.userId == userId) return m.canExpense;
     }
     return false;
   }
@@ -204,9 +227,11 @@ class GroupRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> changeRole(String userId) async {
+  /// Đặt vai trò cho một thành viên ([MemberRole.member] / .treasurer / .admin).
+  Future<void> setMemberRole(String userId, String role) async {
     if (currentGroup == null) return;
-    final data = await ApiService.changeRole(token, currentGroup!.id, userId);
+    final data =
+        await ApiService.changeRole(token, currentGroup!.id, userId, role);
     _upsert(_groupFromJson(data));
     notifyListeners();
   }
@@ -237,7 +262,7 @@ class GroupRepository extends ChangeNotifier {
         userId: map['userId'] as String,
         name: map['name'] as String,
         avatarUrl: map['avatarUrl'] as String?,
-        role: (map['role'] as String?) == 'admin' ? MemberRole.admin : MemberRole.member,
+        role: map['role'] as String? ?? MemberRole.member,
         contributed: (map['contributed'] as num?)?.toInt() ?? 0,
       );
     }).toList();

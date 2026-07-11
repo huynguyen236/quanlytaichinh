@@ -7,6 +7,7 @@ import '../providers/app_providers.dart';
 import '../theme/app_theme.dart';
 import '../widgets/add_transaction_sheet.dart';
 import '../widgets/balance_card.dart';
+import '../widgets/contribution_reminder_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/goal_card.dart';
 import '../widgets/stat_card.dart';
@@ -44,6 +45,8 @@ class GroupDashboardScreen extends ConsumerWidget {
           BalanceCard(balance: current.balance),
           const SizedBox(height: 12),
           GoalCard(group: current),
+          const SizedBox(height: 12),
+          ContributionReminderCard(group: current),
           const SizedBox(height: 12),
           Row(
             children: [

@@ -35,7 +35,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
 
   late TxType _type;
   late String _category;
-  late bool _iAmAdmin; // chỉ admin mới được chi tiền
+  late bool _canExpense; // admin hoặc thủ quỹ mới được chi tiền
   DateTime _date = DateTime.now();
 
   List<String> get _categories =>
@@ -46,9 +46,9 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
     super.initState();
     final group = ref.read(groupRepositoryProvider);
     final auth = ref.read(authRepositoryProvider);
-    _iAmAdmin = group.isAdmin(auth.currentUser?.id ?? '');
-    // Không phải admin → chỉ được tạo khoản Thu
-    _type = _iAmAdmin ? widget.initialType : TxType.income;
+    _canExpense = group.canExpense(auth.currentUser?.id ?? '');
+    // Không được chi → chỉ tạo khoản Thu
+    _type = _canExpense ? widget.initialType : TxType.income;
     _category = _categories.first;
   }
 
@@ -109,8 +109,8 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
           children: [
             Text('Thêm giao dịch', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 16),
-            // Admin chọn được Thu/Chi; thành viên thường chỉ Thu (đóng quỹ)
-            if (_iAmAdmin)
+            // Admin/thủ quỹ chọn được Thu/Chi; thành viên thường chỉ Thu (đóng quỹ)
+            if (_canExpense)
               SegmentedButton<TxType>(
                 segments: [
                   ButtonSegment(
@@ -139,7 +139,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
                     Icon(Icons.south_west, color: scheme.income),
                     const SizedBox(width: 8),
                     const Expanded(
-                      child: Text('Khoản đóng quỹ (Thu)\nChỉ admin mới được chi tiền'),
+                      child: Text('Khoản đóng quỹ (Thu)\nChỉ admin/thủ quỹ mới được chi tiền'),
                     ),
                   ],
                 ),

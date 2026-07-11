@@ -33,6 +33,13 @@ public class GroupController : ControllerBase
            .Include(g => g.Transactions)
            .FirstOrDefault(g => g.Id == groupId);
 
+    // Kiểm tra [userId] có một trong các vai trò [roles] trong nhóm không.
+    private static bool HasRole(FundGroup group, string? userId, params string[] roles)
+    {
+        var m = group.Members.FirstOrDefault(x => x.UserId == userId);
+        return m != null && roles.Contains(m.Role);
+    }
+
     // GET /api/groups/current
     [HttpGet("current")]
     public IActionResult GetCurrentGroup()
@@ -128,13 +135,9 @@ public class GroupController : ControllerBase
         var group = LoadGroup(groupId);
         if (group == null) return NotFound();
 
-        // Chỉ admin mới được chi tiền
-        if (req.Type == "expense")
-        {
-            var me = group.Members.FirstOrDefault(m => m.UserId == userId);
-            if (me == null || me.Role != "admin")
-                return StatusCode(403, new { message = "Chỉ admin mới được chi tiền" });
-        }
+        // Chỉ admin hoặc thủ quỹ mới được chi tiền
+        if (req.Type == "expense" && !HasRole(group, userId, "admin", "treasurer"))
+            return StatusCode(403, new { message = "Chỉ admin hoặc thủ quỹ mới được chi tiền" });
 
         _db.Transactions.Add(new GroupTransaction
         {
@@ -191,28 +194,45 @@ public class GroupController : ControllerBase
     }
 
     // PATCH /api/groups/{groupId}/members/{userId}/role
+    // Đặt vai trò cho thành viên: "member" | "treasurer" | "admin".
+    // Chỉ admin của nhóm mới được đổi, và không tự đổi vai trò của chính mình.
     [HttpPatch("{groupId}/members/{userId}/role")]
-    public IActionResult ChangeRole(string groupId, string userId)
+    public IActionResult ChangeRole(string groupId, string userId, [FromBody] SetRoleRequest req)
     {
-        if (GetUserId() == null) return Unauthorized();
+        var callerId = GetUserId();
+        if (callerId == null) return Unauthorized();
         var group = LoadGroup(groupId);
         if (group == null) return NotFound();
+        if (!HasRole(group, callerId, "admin"))
+            return StatusCode(403, new { message = "Chỉ admin mới được đổi vai trò" });
+        if (callerId == userId)
+            return BadRequest(new { message = "Không thể tự đổi vai trò của chính mình" });
+
+        var allowed = new[] { "member", "treasurer", "admin" };
+        if (!allowed.Contains(req.Role))
+            return BadRequest(new { message = "Vai trò không hợp lệ" });
 
         var member = group.Members.FirstOrDefault(m => m.UserId == userId);
         if (member == null) return NotFound();
 
-        member.Role = member.Role == "admin" ? "member" : "admin";
+        member.Role = req.Role;
         _db.SaveChanges();
         return Ok(ToJson(LoadGroup(groupId)!));
     }
 
     // DELETE /api/groups/{groupId}/members/{userId}
+    // Xoá thành viên khỏi nhóm. Chỉ admin, và không tự xoá chính mình.
     [HttpDelete("{groupId}/members/{userId}")]
     public IActionResult RemoveMember(string groupId, string userId)
     {
-        if (GetUserId() == null) return Unauthorized();
+        var callerId = GetUserId();
+        if (callerId == null) return Unauthorized();
         var group = LoadGroup(groupId);
         if (group == null) return NotFound();
+        if (!HasRole(group, callerId, "admin"))
+            return StatusCode(403, new { message = "Chỉ admin mới được xoá thành viên" });
+        if (callerId == userId)
+            return BadRequest(new { message = "Không thể tự xoá chính mình" });
 
         var member = group.Members.FirstOrDefault(m => m.UserId == userId);
         if (member != null)
@@ -285,8 +305,8 @@ public class GroupController : ControllerBase
 
         var group = LoadGroup(groupId);
         if (group == null) return NotFound();
-        if (!group.Members.Any(m => m.UserId == userId))
-            return StatusCode(403, new { message = "Bạn không thuộc nhóm này" });
+        if (!HasRole(group, userId, "admin"))
+            return StatusCode(403, new { message = "Chỉ admin mới được chia tiền" });
 
         if (string.IsNullOrWhiteSpace(req.Title))
             return BadRequest(new { message = "Thiếu tên khoản chi" });
@@ -336,9 +356,8 @@ public class GroupController : ControllerBase
         var bill = _db.SplitBills.FirstOrDefault(b => b.Id == splitId && b.GroupId == groupId);
         if (bill == null) return NotFound();
 
-        var me = group.Members.FirstOrDefault(m => m.UserId == userId);
-        if (me == null || (bill.CreatedByUserId != userId && me.Role != "admin"))
-            return StatusCode(403, new { message = "Chỉ người tạo hoặc admin mới được xoá" });
+        if (!HasRole(group, userId, "admin"))
+            return StatusCode(403, new { message = "Chỉ admin mới được xoá khoản chia" });
 
         _db.SplitBills.Remove(bill); // Shares xoá theo cascade
         _db.SaveChanges();
@@ -355,8 +374,8 @@ public class GroupController : ControllerBase
 
         var group = LoadGroup(groupId);
         if (group == null) return NotFound();
-        if (!group.Members.Any(m => m.UserId == userId))
-            return StatusCode(403, new { message = "Bạn không thuộc nhóm này" });
+        if (!HasRole(group, userId, "admin"))
+            return StatusCode(403, new { message = "Chỉ admin mới được ghi nhận trả nợ" });
 
         if (req.Amount <= 0)
             return BadRequest(new { message = "Số tiền phải lớn hơn 0" });
@@ -470,6 +489,7 @@ public class GroupController : ControllerBase
 public record CreateGroupRequest(string Name, int InitialBalance);
 public record JoinRequest(string Code);
 public record AddTxRequest(string Type, int Amount, string Category, DateTime Date, string? Note);
+public record SetRoleRequest(string Role);
 public record SetGoalRequest(int Amount, string? Name);
 public record ShareInput(string UserId, int Amount);
 public record AddSplitRequest(string PayerUserId, string Title, int TotalAmount, DateTime Date, string? Note, List<ShareInput> Shares);

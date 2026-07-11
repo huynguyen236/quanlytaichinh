@@ -1,7 +1,18 @@
 /// Vai trò trong nhóm.
+/// - [member]: chỉ đóng quỹ (Thu).
+/// - [treasurer] (thủ quỹ): được Chi tiền, nhưng không chia tiền / quản lý nhóm.
+/// - [admin]: toàn quyền.
 class MemberRole {
   static const admin = 'admin';
+  static const treasurer = 'treasurer';
   static const member = 'member';
+
+  /// Nhãn tiếng Việt của vai trò.
+  static String label(String role) => switch (role) {
+        admin => 'Admin',
+        treasurer => 'Thủ quỹ',
+        _ => 'Thành viên',
+      };
 }
 
 /// Một thành viên của nhóm quỹ.
@@ -25,6 +36,13 @@ class Member {
   final int contributed;
 
   bool get isAdmin => role == MemberRole.admin;
+  bool get isTreasurer => role == MemberRole.treasurer;
+
+  /// Được phép Chi tiền: admin hoặc thủ quỹ.
+  bool get canExpense => isAdmin || isTreasurer;
+
+  /// Nhãn vai trò hiển thị.
+  String get roleLabel => MemberRole.label(role);
 
   String get initial => name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
 

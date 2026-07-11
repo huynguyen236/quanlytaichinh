@@ -81,22 +81,31 @@ class ManageGroupScreen extends ConsumerWidget {
               trailing: iAmAdmin && m.userId != meId
                   ? PopupMenuButton<String>(
                       onSelected: (value) {
-                        if (value == 'role') {
-                          _confirmRole(context, ref, m);
-                        } else if (value == 'remove') {
+                        if (value == 'remove') {
                           _confirmRemove(context, ref, m);
+                        } else {
+                          // value là vai trò đích: member | treasurer | admin
+                          _setRole(context, ref, m, value);
                         }
                       },
                       itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'role',
-                          child: Text(m.isAdmin ? 'Hạ xuống Thành viên' : 'Nâng lên Admin'),
-                        ),
-                        const PopupMenuItem(value: 'remove', child: Text('Xóa khỏi nhóm')),
+                        for (final role in const [
+                          MemberRole.member,
+                          MemberRole.treasurer,
+                          MemberRole.admin,
+                        ])
+                          CheckedPopupMenuItem(
+                            value: role,
+                            checked: m.role == role,
+                            child: Text('Đặt làm ${MemberRole.label(role)}'),
+                          ),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(
+                            value: 'remove', child: Text('Xóa khỏi nhóm')),
                       ],
                     )
                   : Chip(
-                      label: Text(m.isAdmin ? 'Admin' : 'Thành viên'),
+                      label: Text(m.roleLabel),
                       visualDensity: VisualDensity.compact,
                     ),
             ),
@@ -189,23 +198,31 @@ class ManageGroupScreen extends ConsumerWidget {
     }
   }
 
-  void _confirmRole(BuildContext context, WidgetRef ref, Member m) {
+  void _setRole(BuildContext context, WidgetRef ref, Member m, String role) {
+    if (m.role == role) return; // đã đúng vai trò
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Đổi vai trò'),
-        content: Text(m.isAdmin
-            ? 'Hạ "${m.name}" xuống Thành viên?'
-            : 'Nâng "${m.name}" lên Admin?'),
+        content: Text('Đặt "${m.name}" làm ${MemberRole.label(role)}?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('Huỷ'),
           ),
           FilledButton(
-            onPressed: () {
-              ref.read(groupRepositoryProvider).changeRole(m.userId);
+            onPressed: () async {
               Navigator.of(dialogContext).pop();
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                await ref
+                    .read(groupRepositoryProvider)
+                    .setMemberRole(m.userId, role);
+              } catch (e) {
+                messenger.showSnackBar(SnackBar(
+                    content:
+                        Text(e.toString().replaceFirst('Exception: ', ''))));
+              }
             },
             child: const Text('Xác nhận'),
           ),

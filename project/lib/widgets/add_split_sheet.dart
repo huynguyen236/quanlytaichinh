@@ -5,18 +5,27 @@ import '../models/member.dart';
 import '../providers/app_providers.dart';
 import '../utils/formatters.dart';
 
+/// Cách chia một khoản chi cho các thành viên.
+enum SplitMode { equal, amount, ratio }
+
 /// Mở bottom sheet tạo một khoản chia tiền (Splitwise).
-Future<void> showAddSplitSheet(BuildContext context) {
+/// [initialPayerId] điền sẵn người trả (dùng khi mở từ vòng quay "ai trả tiền").
+Future<void> showAddSplitSheet(
+  BuildContext context, {
+  String? initialPayerId,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => const _AddSplitSheet(),
+    builder: (_) => _AddSplitSheet(initialPayerId: initialPayerId),
   );
 }
 
 class _AddSplitSheet extends ConsumerStatefulWidget {
-  const _AddSplitSheet();
+  const _AddSplitSheet({this.initialPayerId});
+
+  final String? initialPayerId;
 
   @override
   ConsumerState<_AddSplitSheet> createState() => _AddSplitSheetState();
@@ -33,8 +42,19 @@ class _AddSplitSheetState extends ConsumerState<_AddSplitSheet> {
   String? _error;
   bool _saving = false;
 
-  /// userId → có tham gia chia khoản này không.
+  SplitMode _mode = SplitMode.equal;
+
+  /// Chế độ Theo phần: làm tròn mỗi phần về bội số 1.000₫ cho số đẹp.
+  bool _roundToThousand = true;
+
+  /// userId → tham gia chia (chế độ Chia đều).
   final _included = <String, bool>{};
+
+  /// userId → ô nhập số tiền (chế độ Theo số tiền).
+  final _amountCtls = <String, TextEditingController>{};
+
+  /// userId → ô nhập "phần"/trọng số (chế độ Theo phần).
+  final _weightCtls = <String, TextEditingController>{};
 
   List<Member> get _members =>
       ref.read(groupRepositoryProvider).currentGroup?.members ?? [];
@@ -45,11 +65,16 @@ class _AddSplitSheetState extends ConsumerState<_AddSplitSheet> {
     final auth = ref.read(authRepositoryProvider);
     final members = _members;
     final myId = auth.currentUser?.id;
-    _payerId = members.any((m) => m.userId == myId)
-        ? myId!
-        : (members.isNotEmpty ? members.first.userId : '');
+    final preset = widget.initialPayerId;
+    _payerId = (preset != null && members.any((m) => m.userId == preset))
+        ? preset
+        : (members.any((m) => m.userId == myId)
+            ? myId!
+            : (members.isNotEmpty ? members.first.userId : ''));
     for (final m in members) {
       _included[m.userId] = true;
+      _amountCtls[m.userId] = TextEditingController();
+      _weightCtls[m.userId] = TextEditingController(text: '1');
     }
   }
 
@@ -58,6 +83,12 @@ class _AddSplitSheetState extends ConsumerState<_AddSplitSheet> {
     _title.dispose();
     _total.dispose();
     _note.dispose();
+    for (final c in _amountCtls.values) {
+      c.dispose();
+    }
+    for (final c in _weightCtls.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -71,13 +102,76 @@ class _AddSplitSheetState extends ConsumerState<_AddSplitSheet> {
     if (picked != null) setState(() => _date = picked);
   }
 
-  /// Chia đều [total] cho các thành viên được chọn; phần dư cộng dồn cho người
-  /// đầu tiên để tổng luôn khớp.
-  Map<String, int> _equalShares(int total) {
-    final ids = _members
-        .where((m) => _included[m.userId] == true)
-        .map((m) => m.userId)
-        .toList();
+  /// Tính phần mỗi người theo chế độ đang chọn. Bỏ các phần bằng 0.
+  /// Với chế độ chia đều / theo phần, phần dư (do làm tròn) dồn cho người đầu
+  /// tiên để tổng luôn khớp [total] (thoả ràng buộc backend Σ = total).
+  Map<String, int> _computeShares(int total) {
+    switch (_mode) {
+      case SplitMode.equal:
+        final ids = _members
+            .where((m) => _included[m.userId] == true)
+            .map((m) => m.userId)
+            .toList();
+        return _distributeEqually(total, ids);
+
+      case SplitMode.amount:
+        final result = <String, int>{};
+        for (final m in _members) {
+          final v = parseMoney(_amountCtls[m.userId]!.text);
+          if (v > 0) result[m.userId] = v;
+        }
+        return result;
+
+      case SplitMode.ratio:
+        final weights = <String, int>{};
+        for (final m in _members) {
+          final w = int.tryParse(_weightCtls[m.userId]!.text.trim()) ?? 0;
+          if (w > 0) weights[m.userId] = w;
+        }
+        return _ratioShares(total, weights, unit: _roundToThousand ? 1000 : 1);
+    }
+  }
+
+  /// Chia [total] theo [weights] bằng thuật toán *largest-remainder*, làm tròn
+  /// mỗi phần về bội số của [unit] (VD 1000₫). Nhờ largest-remainder, tổng các
+  /// phần luôn khớp [total] (thoả ràng buộc backend). Nếu [total] không chia hết
+  /// cho [unit] thì phần đồng lẻ được dồn vào một người (người có phần dư lớn
+  /// nhất) — không có cách nào để mọi người đều tròn mà tổng vẫn khớp.
+  Map<String, int> _ratioShares(int total, Map<String, int> weights,
+      {int unit = 1}) {
+    final sumW = weights.values.fold(0, (s, w) => s + w);
+    if (sumW <= 0 || total <= 0) return {};
+    final ids = weights.keys.toList();
+
+    final units = total ~/ unit; // số "đơn vị" nguyên cần chia
+    final leftover = total - units * unit; // đồng lẻ (0 khi unit = 1)
+
+    final floors = <String, int>{};
+    final fracs = <String, double>{};
+    var assigned = 0;
+    for (final id in ids) {
+      final exact = units * weights[id]! / sumW;
+      floors[id] = exact.floor();
+      fracs[id] = exact - floors[id]!;
+      assigned += floors[id]!;
+    }
+    // Phát nốt các đơn vị còn thiếu cho người có phần thập phân lớn nhất.
+    final order = ids.toList()..sort((a, b) => fracs[b]!.compareTo(fracs[a]!));
+    final remain = units - assigned;
+    for (var i = 0; i < remain; i++) {
+      floors[order[i]] = floors[order[i]]! + 1;
+    }
+
+    final result = {for (final id in ids) id: floors[id]! * unit};
+    if (leftover > 0) {
+      final first = order.isNotEmpty ? order.first : ids.first;
+      result[first] = result[first]! + leftover;
+    }
+    return result;
+  }
+
+  /// Chia đều [total] cho [ids]; phần dư dồn cho người đầu.
+  Map<String, int> _distributeEqually(int total, List<String> ids) {
     final result = <String, int>{};
     if (ids.isEmpty || total <= 0) return result;
     final base = total ~/ ids.length;
@@ -93,9 +187,15 @@ class _AddSplitSheetState extends ConsumerState<_AddSplitSheet> {
     if (!_formKey.currentState!.validate()) return;
 
     final total = parseMoney(_total.text);
-    final shares = _equalShares(total);
+    final shares = _computeShares(total);
     if (shares.isEmpty) {
       setState(() => _error = 'Chọn ít nhất một người để chia');
+      return;
+    }
+    final sum = shares.values.fold(0, (s, v) => s + v);
+    if (sum != total) {
+      setState(() => _error =
+          'Tổng phần chia (${formatMoney(sum)}) phải bằng tổng tiền (${formatMoney(total)})');
       return;
     }
 
@@ -126,8 +226,8 @@ class _AddSplitSheetState extends ConsumerState<_AddSplitSheet> {
   Widget build(BuildContext context) {
     final members = _members;
     final total = parseMoney(_total.text);
-    final perHead = _equalShares(total);
-    final selectedCount = perHead.length;
+    final shares = _computeShares(total);
+    final sum = shares.values.fold(0, (s, v) => s + v);
 
     return Padding(
       padding: EdgeInsets.only(
@@ -200,28 +300,29 @@ class _AddSplitSheetState extends ConsumerState<_AddSplitSheet> {
                   prefixIcon: Icon(Icons.notes),
                 ),
               ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Chia đều cho ($selectedCount người)',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
+              const SizedBox(height: 20),
+              // Chọn chế độ chia
+              SegmentedButton<SplitMode>(
+                segments: const [
+                  ButtonSegment(value: SplitMode.equal, label: Text('Chia đều')),
+                  ButtonSegment(value: SplitMode.amount, label: Text('Số tiền')),
+                  ButtonSegment(value: SplitMode.ratio, label: Text('Theo phần')),
+                ],
+                selected: {_mode},
+                onSelectionChanged: (s) => setState(() => _mode = s.first),
               ),
-              const SizedBox(height: 4),
-              for (final m in members)
-                CheckboxListTile(
-                  value: _included[m.userId] ?? false,
-                  onChanged: (v) =>
-                      setState(() => _included[m.userId] = v ?? false),
-                  title: Text(m.name),
-                  subtitle: perHead.containsKey(m.userId)
-                      ? Text('Gánh ${formatMoney(perHead[m.userId]!)}')
-                      : null,
+              const SizedBox(height: 12),
+              _buildModeHint(context, total, sum),
+              if (_mode == SplitMode.ratio)
+                SwitchListTile(
+                  value: _roundToThousand,
+                  onChanged: (v) => setState(() => _roundToThousand = v),
+                  title: const Text('Làm tròn đến nghìn'),
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
                 ),
+              const SizedBox(height: 4),
+              for (final m in members) _memberRow(m, shares),
               if (_error != null) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -245,5 +346,105 @@ class _AddSplitSheetState extends ConsumerState<_AddSplitSheet> {
         ),
       ),
     );
+  }
+
+  /// Dòng gợi ý theo chế độ: số người / tình trạng khớp tổng.
+  Widget _buildModeHint(BuildContext context, int total, int sum) {
+    final scheme = Theme.of(context).colorScheme;
+    if (_mode == SplitMode.amount) {
+      final ok = total > 0 && sum == total;
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          'Đã nhập ${formatMoney(sum)} / ${formatMoney(total)}',
+          style: TextStyle(
+            color: ok ? scheme.primary : scheme.error,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+    }
+    final count = _computeShares(total).length;
+    final label = _mode == SplitMode.equal
+        ? 'Chia đều cho ($count người)'
+        : 'Theo phần ($count người)';
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+    );
+  }
+
+  /// Dòng một thành viên, hình thức tuỳ chế độ chia.
+  Widget _memberRow(Member m, Map<String, int> shares) {
+    switch (_mode) {
+      case SplitMode.equal:
+        return CheckboxListTile(
+          value: _included[m.userId] ?? false,
+          onChanged: (v) => setState(() => _included[m.userId] = v ?? false),
+          title: Text(m.name),
+          subtitle: shares.containsKey(m.userId)
+              ? Text('Gánh ${formatMoney(shares[m.userId]!)}')
+              : null,
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+        );
+
+      case SplitMode.amount:
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(m.name)),
+              SizedBox(
+                width: 140,
+                child: TextField(
+                  controller: _amountCtls[m.userId],
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [ThousandsFormatter()],
+                  onChanged: (_) => setState(() {}),
+                  textAlign: TextAlign.right,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    suffixText: '₫',
+                    hintText: '0',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case SplitMode.ratio:
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(m.name)),
+              // Số tiền quy đổi từ "phần".
+              Text(
+                shares.containsKey(m.userId)
+                    ? '≈ ${formatMoney(shares[m.userId]!)}'
+                    : '—',
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 72,
+                child: TextField(
+                  controller: _weightCtls[m.userId],
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  textAlign: TextAlign.center,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Phần',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+    }
   }
 }

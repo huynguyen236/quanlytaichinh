@@ -151,15 +151,20 @@ class ApiService {
   }
 
   /// Gọi PATCH /api/groups/{groupId}/members/{userId}/role
+  /// [role] = 'member' | 'treasurer' | 'admin'.
   static Future<Map<String, dynamic>> changeRole(
-      String token, String groupId, String userId) async {
+      String token, String groupId, String userId, String role) async {
     final url = Uri.parse('$baseUrl/groups/$groupId/members/$userId/role');
-    final response = await http.patch(url, headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer $token',
-    });
+    final response = await http.patch(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({'role': role}),
+    );
     if (response.statusCode == 200) return jsonDecode(response.body) as Map<String, dynamic>;
-    throw Exception('Đổi vai trò thất bại: ${response.statusCode}');
+    throw Exception(_errorMessage(response, 'Đổi vai trò thất bại'));
   }
 
   /// Gọi DELETE /api/groups/{groupId}/members/{userId}
