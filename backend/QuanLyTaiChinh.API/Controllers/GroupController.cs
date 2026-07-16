@@ -305,8 +305,9 @@ public class GroupController : ControllerBase
 
         var group = LoadGroup(groupId);
         if (group == null) return NotFound();
-        if (!HasRole(group, userId, "admin"))
-            return StatusCode(403, new { message = "Chỉ admin mới được chia tiền" });
+        // Mọi thành viên trong nhóm đều được tạo khoản chia.
+        if (!group.Members.Any(m => m.UserId == userId))
+            return StatusCode(403, new { message = "Bạn không thuộc nhóm này" });
 
         if (string.IsNullOrWhiteSpace(req.Title))
             return BadRequest(new { message = "Thiếu tên khoản chi" });
@@ -374,8 +375,9 @@ public class GroupController : ControllerBase
 
         var group = LoadGroup(groupId);
         if (group == null) return NotFound();
-        if (!HasRole(group, userId, "admin"))
-            return StatusCode(403, new { message = "Chỉ admin mới được ghi nhận trả nợ" });
+        // Mọi thành viên trong nhóm đều được ghi nhận trả nợ.
+        if (!group.Members.Any(m => m.UserId == userId))
+            return StatusCode(403, new { message = "Bạn không thuộc nhóm này" });
 
         if (req.Amount <= 0)
             return BadRequest(new { message = "Số tiền phải lớn hơn 0" });

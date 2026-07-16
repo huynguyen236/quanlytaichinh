@@ -124,8 +124,9 @@ class ManageGroupScreen extends ConsumerWidget {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -139,9 +140,12 @@ class ManageGroupScreen extends ConsumerWidget {
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: QrImageView(data: link, size: 180),
+                child: QrImageView(data: link, size: 160),
               ),
               const SizedBox(height: 16),
+              Text('Mã mời',
+                  style: Theme.of(sheetContext).textTheme.labelLarge),
+              const SizedBox(height: 4),
               SelectableText(code,
                   style: Theme.of(sheetContext).textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.bold,

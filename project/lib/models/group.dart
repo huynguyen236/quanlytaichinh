@@ -67,6 +67,47 @@ class FundGroup {
     return net;
   }
 
+  /// Gợi ý "ai trả ai" để tất toán toàn bộ dư nợ với **số lần chuyển ít nhất**.
+  ///
+  /// Tính hoàn toàn tự động từ [splitNetByUser] bằng thuật toán tham lam:
+  /// người đang nợ nhiều nhất trả cho người được nhận nhiều nhất, cấn trừ dần
+  /// đến khi mọi người về 0. Trả về danh sách các khoản chuyển
+  /// (from → to, amount > 0). Rỗng nghĩa là nhóm đã cân bằng.
+  List<({String from, String to, int amount})> get whoOwesWhom {
+    // Tách người nợ (net âm → nợ dương) và chủ nợ (net dương).
+    final debtors = <MapEntry<String, int>>[];
+    final creditors = <MapEntry<String, int>>[];
+    splitNetByUser.forEach((id, net) {
+      if (net < 0) {
+        debtors.add(MapEntry(id, -net));
+      } else if (net > 0) {
+        creditors.add(MapEntry(id, net));
+      }
+    });
+    // Sắp giảm dần cho kết quả ổn định và ít bước chuyển.
+    debtors.sort((a, b) => b.value.compareTo(a.value));
+    creditors.sort((a, b) => b.value.compareTo(a.value));
+
+    final owe = {for (final e in debtors) e.key: e.value};
+    final due = {for (final e in creditors) e.key: e.value};
+    final debtorIds = debtors.map((e) => e.key).toList();
+    final creditorIds = creditors.map((e) => e.key).toList();
+
+    final result = <({String from, String to, int amount})>[];
+    var i = 0, j = 0;
+    while (i < debtorIds.length && j < creditorIds.length) {
+      final from = debtorIds[i];
+      final to = creditorIds[j];
+      final pay = owe[from]! < due[to]! ? owe[from]! : due[to]!;
+      result.add((from: from, to: to, amount: pay));
+      owe[from] = owe[from]! - pay;
+      due[to] = due[to]! - pay;
+      if (owe[from] == 0) i++;
+      if (due[to] == 0) j++;
+    }
+    return result;
+  }
+
   int get totalIncome => transactions
       .where((t) => t.type == TxType.income)
       .fold(0, (s, t) => s + t.amount);

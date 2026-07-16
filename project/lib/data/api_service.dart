@@ -1,11 +1,17 @@
 import 'dart:convert'; // chuyển đổi JSON <-> Dart object
+import 'dart:io' show Platform; // nhận biết đang chạy trên nền tảng nào
+import 'package:flutter/foundation.dart' show kIsWeb; // nhận biết web
 import 'package:http/http.dart' as http; // thư viện gọi HTTP
 
-/// Địa chỉ server ASP.NET Core của bạn.
-/// - Chạy trên Windows/macOS/Linux desktop: dùng localhost
-/// - Chạy trên Android emulator: đổi thành 10.0.2.2
-/// - Chạy trên thiết bị thật: đổi thành IP máy tính (vd: 192.168.1.5)
-const String baseUrl = 'http://localhost:5000/api';
+/// Địa chỉ server ASP.NET Core — tự chọn theo nền tảng:
+/// - Android emulator: 10.0.2.2 là địa chỉ đặc biệt trỏ về máy host
+/// - Desktop/Web/iOS simulator: localhost
+/// - Thiết bị THẬT (điện thoại cắm dây/Wi-Fi): vẫn phải đổi thành IP LAN
+///   của máy tính (vd: 192.168.1.5), vì 10.0.2.2 chỉ có trên emulator.
+final String baseUrl =
+    !kIsWeb && Platform.isAndroid
+        ? 'http://10.0.2.2:5000/api'
+        : 'http://localhost:5000/api';
 
 /// Lớp này chứa tất cả các hàm gọi API lên server.
 /// Mỗi hàm tương ứng 1 endpoint trên ASP.NET Core.

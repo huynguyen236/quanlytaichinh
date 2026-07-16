@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../providers/app_providers.dart';
 import '../utils/avatar_icons.dart';
 import '../utils/formatters.dart';
+import '../utils/qr_decoder.dart';
 import '../widgets/empty_state.dart';
 
 /// Mở bottom sheet nhập mã tham gia nhóm.
@@ -38,22 +40,66 @@ Future<void> showJoinByCodeSheet(BuildContext context, WidgetRef ref) {
               prefixIcon: Icon(Icons.vpn_key),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => _scanQrFromImage(sheetContext, controller),
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Quét QR từ ảnh'),
+          ),
+          const SizedBox(height: 8),
           FilledButton(
-            onPressed: () {
-              final auth = ref.read(authRepositoryProvider);
-              ref.read(groupRepositoryProvider).joinByCode(
-                    controller.text,
-                    auth.currentUser!,
-                  );
-              Navigator.of(sheetContext).pop();
-            },
+            onPressed: () => _join(sheetContext, ref, controller.text),
             child: const Text('Tham gia'),
           ),
         ],
       ),
     ),
   );
+}
+
+/// Chọn một ảnh QR từ máy/thư viện, giải mã và điền mã vào [controller].
+/// Dùng giải mã thuần Dart nên chạy được trên Windows desktop (không cần camera).
+Future<void> _scanQrFromImage(
+    BuildContext sheetContext, TextEditingController controller) async {
+  final messenger = ScaffoldMessenger.of(sheetContext);
+  final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+  if (picked == null) return;
+
+  final raw = decodeQrFromImage(picked.path);
+  if (raw == null) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Không đọc được mã QR trong ảnh')),
+    );
+    return;
+  }
+  controller.text = extractInviteCode(raw);
+  messenger.showSnackBar(
+    const SnackBar(content: Text('Đã đọc mã từ ảnh')),
+  );
+}
+
+/// Gọi tham gia nhóm bằng [code], có phản hồi thành công / lỗi.
+Future<void> _join(BuildContext sheetContext, WidgetRef ref, String code) async {
+  final trimmed = code.trim();
+  final messenger = ScaffoldMessenger.of(sheetContext);
+  if (trimmed.isEmpty) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Vui lòng nhập hoặc quét mã nhóm')),
+    );
+    return;
+  }
+  final auth = ref.read(authRepositoryProvider);
+  Navigator.of(sheetContext).pop();
+  try {
+    await ref.read(groupRepositoryProvider).joinByCode(trimmed, auth.currentUser!);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Đã tham gia nhóm')),
+    );
+  } catch (e) {
+    messenger.showSnackBar(
+      SnackBar(content: Text('Không tham gia được: mã không đúng?')),
+    );
+  }
 }
 
 /// HomeScreen: danh sách nhóm.
@@ -143,15 +189,12 @@ class HomeScreen extends ConsumerWidget {
               itemBuilder: (context, index) {
                 if (index < groups.length) {
                   final g = groups[index];
-                  // Tôi có phải admin của riêng nhóm này không?
-                  final iAmAdmin =
-                      g.members.any((m) => m.userId == meId && m.isAdmin);
                   return _GroupCard(
                     groupId: g.id,
                     avatarUrl: g.avatarUrl,
                     name: g.name,
-                    // Chỉ admin mới được đưa mã mời; người thường nhận null.
-                    inviteCode: iAmAdmin ? g.inviteCode : null,
+                    // Mọi thành viên đều xem được mã mời để rủ người khác.
+                    inviteCode: g.inviteCode,
                     memberCount: g.members.length,
                     balance: g.balance,
                     onTap: () => context.push('/group/${g.id}'),

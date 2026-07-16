@@ -31,21 +31,6 @@ class GroupRepository extends ChangeNotifier {
   int get totalIncome => currentGroup?.totalIncome ?? 0;
   int get totalExpense => currentGroup?.totalExpense ?? 0;
 
-  /// Tổng nợ chia tiền của [userId] trên **tất cả** nhóm (đồng, >= 0) và số
-  /// nhóm mà họ đang nợ. Dùng cho tính năng tự động nhắc trả nợ.
-  ({int total, int groupCount}) splitDebtSummary(String userId) {
-    var total = 0;
-    var count = 0;
-    for (final g in _groups) {
-      final net = g.splitNetByUser[userId] ?? 0;
-      if (net < 0) {
-        total += -net;
-        count++;
-      }
-    }
-    return (total: total, groupCount: count);
-  }
-
   bool isAdmin(String userId) {
     for (final m in members) {
       if (m.userId == userId) return m.isAdmin;
